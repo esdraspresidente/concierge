@@ -10,8 +10,9 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <style>
 /* Concierge: porteiro dos apps com voz (Fullfin, Trabalho de Homem e Prev).
-   Pergunta ele responde aqui mesmo; comando ele leva para o app certo, na
-   tela de confirmação — quem grava é sempre o app de destino. */
+   Pergunta e lançamento novo do Fullfin ele resolve aqui mesmo; os outros
+   comandos ele leva para o app certo, na tela de confirmação. Quem grava é
+   sempre o app de destino. */
 :root{--navy:#0F2238;--green:#25D366;--text:#fff;--dim:rgba(255,255,255,.72);--card:rgba(255,255,255,.08);--line:rgba(255,255,255,.18)}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%}
@@ -61,6 +62,17 @@ h1{font-size:15px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
 .itens{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .itens a,.itens span{font-size:13px;border:1px solid var(--line);border-radius:999px;padding:6px 11px;color:#fff;text-decoration:none}
 .itens a{background:rgba(255,255,255,.12)}
+/* Lançamento em andamento */
+.lanc{width:100%;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;flex-shrink:0}
+.lanc .l{display:flex;justify-content:space-between;gap:14px;padding:6px 0;font-size:14.5px}
+.lanc .l span{color:var(--dim);flex-shrink:0}
+.lanc .l b{text-align:right;overflow-wrap:anywhere}
+.lanc .perg{margin-top:10px;padding-top:12px;border-top:1px solid var(--line);font-size:17px;font-weight:700;color:#FFD866}
+.lanc .perg.ok{color:#8EF0B4}
+.lanc .btn{margin-top:12px}
+.lanc .sec{display:flex;gap:8px;margin-top:10px}
+.lanc .sec .btn{margin:0;padding:11px 6px;font-size:13.5px}
+#t-mic.lancando #conv-acoes{display:none}
 .in{width:100%;border:1px solid var(--line);background:rgba(255,255,255,.06);color:#fff;border-radius:12px;padding:14px;font-size:16px}
 .erro{color:#FFB4A8;font-size:14px;text-align:center;min-height:20px}
 #sair{position:fixed;top:calc(env(safe-area-inset-top) + 14px);right:16px;background:none;border:0;color:var(--dim);font-size:13px;cursor:pointer}
@@ -94,6 +106,7 @@ h1{font-size:15px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
   <div id="dica">Toque e fale</div>
   <button class="btn btn-g" id="cancelar" style="width:auto;padding:10px 26px" onclick="cancelar()" hidden>Cancelar</button>
   <div class="ex">Pergunta: “quanto tem de crédito no Balaroti?” · “tem recebimento atrasado na Prev?” · “o que tenho para pagar essa semana no Fullfin?”<br>
+    Lançar: “compra de uma geladeira no cartão Mercado Pago da Naiarha”<br>
     Comando: “gastei 89,50 no Balaroti na obra da Setup” · “a Juliana Souza pagou a parcela”</div>
 </section>
 
@@ -129,11 +142,14 @@ h1{font-size:15px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
      últimas trocas do mesmo app vão para a voz dele (historico). A voz
      natural vem da concierge-fala; o botão continua sendo o único jeito de
      falar (o Esdras preferiu tocar a microfone aberto sozinho).
-   • Comando: abre o app certo com ?voz_texto=... na tela de confirmação.
-     NADA é gravado aqui: a segurança dos apps é essa tela, e o Concierge
-     não passa por cima dela.
+   • Lançamento no Fullfin (v1.4.0, 25/12/2026): feito aqui, sem abrir o
+     app. A fullfin-voz diz o que falta, a pessoa responde falando, e o
+     toque em Confirmar manda o Fullfin escondido gravar com a rotina dele.
+     Sem esse toque nada é gravado: a transcrição erra valor.
+   • Outro comando: abre o app certo com ?voz_texto=... na tela de
+     confirmação dele, que é quem grava.
    ═══════════════════════════════════════════════════════════════════ */
-const VERSAO = '1.3.0';
+const VERSAO = '1.4.0';
 const SB_URL = 'https://ggyngtqknonwnohbzkyj.supabase.co';
 const SB_KEY = 'sb_publishable_WJOo1uEpdSXTPoPDlErTJw_vPSe5x1S';
 const URL_ROTA = SB_URL + '/functions/v1/concierge-voz';
@@ -343,7 +359,7 @@ function prontoParaGravar(){
   tela('t-mic');
   const b = $('mic'); b.innerHTML = ICONE_MIC; b.classList.remove('gravando', 'ocupado'); b.setAttribute('aria-label', 'Gravar comando');
   $('tempo').textContent = ''; $('cancelar').hidden = true;
-  $('dica').textContent = conversaAtiva() ? 'Toque para continuar a conversa' : 'Toque e fale';
+  $('dica').textContent = lancAtivo() ? (lanc.j.completo ? 'Toque para corrigir falando' : 'Toque e responda') : conversaAtiva() ? 'Toque para continuar a conversa' : 'Toque e fale';
   desenharConversa();
 }
 // Tocar enquanto a resposta está sendo falada corta a voz e já grava.
@@ -351,6 +367,8 @@ function botaoGrande(){ if (g.rec && g.rec.state === 'recording') parar(false); 
 
 async function gravar(automatico){
   if (g.ocupado) return;
+  // Gravação sem resposta: mudar o lançamento agora poderia divergir do que já está no banco.
+  if (lancAtivo() && lanc.incerto) return;
   pararFala();
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') { $('dica').textContent = 'Este aparelho não permite gravar áudio aqui.'; return; }
   try { g.stream = await navigator.mediaDevices.getUserMedia({ audio:true }); }
@@ -404,6 +422,10 @@ async function enviar(){
   if (blob.size < 1500) { prontoParaGravar(); $('dica').textContent = 'Não deu para ouvir. Toque e fale de novo.'; return; }
   g.ocupado = true; esperando('Entendendo…');
   try {
+    // Lançamento em andamento: a fala é a resposta dele. Vai direto para a
+    // voz do Fullfin, sem passar pela escolha de app ("Casa" sozinho não
+    // diz de que app é).
+    if (lancAtivo()) return await lancEnviar(fd => fd.append('audio', blob, 'comando.' + (tipo.includes('mp4') ? 'mp4' : tipo.includes('ogg') ? 'ogg' : 'webm')));
     const { r, semLogin } = await comLogin(URL_ROTA, () => {
       const fd = new FormData();
       fd.append('audio', blob, 'comando.' + (tipo.includes('mp4') ? 'mp4' : tipo.includes('ogg') ? 'ogg' : 'webm'));
@@ -434,6 +456,9 @@ function mostrarRota(j){
   // para o app da conversa. SÓ pergunta — comando em dúvida continua com a
   // escolha manual, porque gasto de obra no Fullfin conta duas vezes.
   if (_tipo === 'pergunta' && j.app === 'duvida' && conversaAtiva() && APPS[conv.app]) return responder(conv.app);
+  // Comando do Fullfin: tenta lançar aqui. Se não for lançamento novo
+  // (parcela de dívida, dar baixa em conta), cai na tela de sempre.
+  if (j.app === 'fullfin' && !j.semLancar) return lancComecar(() => mostrarRota({ ...j, semLancar:true }));
   tela('t-rota');
   $('rota-fala').textContent = '“' + _fala + '”';
   $('rota-motivo').textContent = j.motivo || '';
@@ -449,7 +474,7 @@ function mostrarRota(j){
     $('b-prev').hidden = false; $('b-prev').textContent = 'Prev' + (perg ? '' : ' (parcela de mãe)');
   }
 }
-function escolher(app){ clearTimeout(_timerAbrir); _tipo === 'pergunta' ? responder(app) : abrir(app); }
+function escolher(app){ clearTimeout(_timerAbrir); _tipo === 'pergunta' ? responder(app) : app === 'fullfin' ? lancComecar(() => abrir(app)) : abrir(app); }
 function abrir(app){
   clearTimeout(_timerAbrir);
   if (!_fala || !APPS[app]) return;
@@ -457,7 +482,97 @@ function abrir(app){
   // O app de destino tira o ?voz_texto da barra assim que lê.
   location.href = APPS[app].url + '?voz_texto=' + encodeURIComponent(_fala);
 }
-function voltar(gravarJa){ clearTimeout(_timerAbrir); pararFala(); prontoParaGravar(); if (gravarJa) gravar(); }
+function voltar(gravarJa){ lanc = null; clearTimeout(_timerAbrir); pararFala(); prontoParaGravar(); if (gravarJa) gravar(); }
+
+/* ── Lançamento no Fullfin sem abrir o Fullfin (v1.4.0) ──────────────
+   A regra do que falta é da fullfin-voz (a mesma do microfone do Fullfin);
+   a gravação é da rotina do Fullfin, no iframe escondido. Aqui só se
+   mostra, se pergunta e se espera o toque em Confirmar.
+   Em memória, como a conversa: fechou o Concierge, o rascunho some. */
+let lanc = null;   // { j, ids, t, gravando, incerto }
+function lancAtivo(){
+  // Rascunho esquecido não pode engolir o próximo comando. Já o que ficou
+  // sem resposta do servidor não some sozinho.
+  if (lanc && !lanc.gravando && !lanc.incerto && Date.now() - lanc.t > CONVERSA_MS) lanc = null;
+  return !!lanc;
+}
+// Manda uma fala (áudio ou texto) para a voz do Fullfin. Devolve false se a
+// resposta não for um lançamento novo.
+async function lancEnviar(por){
+  const { r, semLogin } = await comLogin(APPS.fullfin.voz, () => {
+    const fd = new FormData(); por(fd);
+    fd.append('hoje', hojeLocal()); fd.append('guiado', '1');
+    if (lanc) fd.append('rascunho', JSON.stringify(lanc.j.rascunho));
+    return fd;
+  });
+  if (semLogin) { iniciar(); return true; }
+  const j = await r.json().catch(() => ({ ok:false, erro:'resposta inválida (' + r.status + ')' }));
+  if (j.ok && j.acao === 'novo_lancamento' && j.rascunho) {
+    // O id nasce com o lançamento e não muda: confirmar duas vezes não duplica.
+    lanc = { ids:lanc?.ids || [crypto.randomUUID()], j, t:Date.now(), gravando:false, incerto:false };
+    g.ocupado = false; prontoParaGravar(); falar(j.fala);
+    return true;
+  }
+  if (lanc) { prontoParaGravar(); $('dica').textContent = j.erro || 'Não entendi. Toque e fale de novo.'; return true; }
+  return false;
+}
+async function lancComecar(senao){
+  g.ocupado = true; esperando('Entendendo…');
+  let foi = false;
+  const texto = _fala.slice(0, 500);
+  try { foi = await lancEnviar(fd => fd.append('texto', texto)); } catch(e) { foi = false; }
+  finally { g.ocupado = false; }
+  if (!foi) senao();
+}
+function lancCartao(){
+  const j = lanc.j;
+  const linhas = (j.resumo || []).map(x => `<div class="l"><span>${esc(x.rotulo)}</span><b>${esc(x.valor)}</b></div>`).join('');
+  const perg = lanc.incerto ? 'Não tive resposta do Fullfin. Toque em Confirmar de novo: se já gravou, não duplica.' : j.pergunta;
+  return `<div class="bal eu">${esc(j.transcricao)}</div><div class="lanc"><small style="color:var(--dim)">Fullfin</small>${linhas}
+    <div class="perg${j.completo && !lanc.incerto ? ' ok' : ''}">${esc(perg)}</div>
+    ${j.completo ? `<button class="btn btn-verde" id="lanc-ok" onclick="lancConfirmar()"${lanc.gravando ? ' disabled' : ''}>${lanc.gravando ? 'Salvando…' : 'Confirmar'}</button>` : ''}
+    ${lanc.gravando ? '' : `<div class="sec">${lanc.incerto ? '' : `<button class="btn btn-g" onclick="lancAbrir('tdh')">É do TDH</button><button class="btn btn-g" onclick="lancAbrir('fullfin')">Abrir Fullfin</button>`}<button class="btn btn-g" onclick="lancCancelar()">${lanc.incerto ? 'Fechar' : 'Cancelar'}</button></div>`}</div>`;
+}
+function lancCancelar(){ if (lanc?.gravando) return; pararFala(); lanc = null; prontoParaGravar(); }
+function lancAbrir(app){ if (!lanc || lanc.gravando) return; _fala = lanc.j.rascunho.falas.join('. ').slice(0, 500); lanc = null; pararFala(); abrir(app); }
+async function lancConfirmar(){
+  if (!lanc || lanc.gravando || !lanc.j.completo) return;
+  const l = lanc; l.gravando = true; pararFala(); prontoParaGravar();
+  let res;
+  try { res = await gravarNoFullfin(l); }
+  catch(e) { res = { ok:false, incerto:true }; }
+  l.gravando = false;
+  if (!res.ok) {
+    if (res.incerto) l.incerto = true;
+    prontoParaGravar();
+    if (!res.incerto) $('dica').textContent = res.erro || 'Não gravou. Tente de novo.';
+    return;
+  }
+  const v = r => (l.j.resumo.find(x => x.rotulo === r) || {}).valor;
+  const pag = v('Pagamento');
+  const txt = 'Lançado: ' + [v('Descrição'), v('Total') || v('Valor'), pag && pag !== 'À vista' ? pag : '', v('Cartão') || v('Conta')].filter(Boolean).join(', ') + '.';
+  lanc = null;
+  mostrarResposta('fullfin', l.j.rascunho.falas.join('. '), txt, 'Pronto, lançado.', [], {}, false);
+}
+// Repete o pedido enquanto não há resposta (o iframe pode estar carregando).
+// Repetir é seguro: os ids são os mesmos. Os ids das parcelas nascem AQUI,
+// porque a cópia que o iframe recebe não volta para cá.
+async function gravarNoFullfin(l){
+  abrirOcultos();
+  await token(300);
+  const n = l.j.campos.parcelamento === 'parcelado' ? l.j.campos.n_parcelas : 1;
+  while (l.ids.length < n) l.ids.push(crypto.randomUUID());
+  const o = ocultos.fullfin, id = 'g' + (++_seq);
+  return new Promise(ok => {
+    let intervalo = null;
+    const acaba = x => { clearTimeout(fim); clearInterval(intervalo); delete o.espera[id]; ok(x); };
+    const fim = setTimeout(() => acaba({ ok:false, incerto:true }), ESPERA_RESUMO_MS);
+    // Erro solto do iframe (não veio de vozGravar) não diz se gravou.
+    o.espera[id] = d => acaba(d.tipo === 'gravado' ? d.res : { ok:false, incerto:true });
+    const manda = () => { try { o.frame.contentWindow.postMessage({ cc:1, tipo:'gravar', id, campos:l.j.campos, ids:l.ids, ...passe() }, location.origin); } catch(e){} };
+    manda(); intervalo = setInterval(manda, 3000);
+  });
+}
 
 /* ── Resposta ────────────────────────────────────────────────────────
    Pega o resumo do app escondido e manda pergunta + resumo para a voz do
@@ -470,7 +585,7 @@ function voltar(gravarJa){ clearTimeout(_timerAbrir); pararFala(); prontoParaGra
 let conv = { app:'', trocas:[], t:0 };   // trocas: { app, p, r, fala, itens:[{rotulo,href}], erro }
 function conversaAtiva(){
   if (conv.trocas.length && Date.now() - conv.t > CONVERSA_MS) conv = { app:'', trocas:[], t:0 };
-  return conv.trocas.length > 0;
+  return conv.trocas.length > 0 || lancAtivo();
 }
 function novaConversa(){ pararFala(); conv = { app:'', trocas:[], t:0 }; prontoParaGravar(); }
 // Histórico para a voz do app: só as últimas trocas seguidas do MESMO app
@@ -488,6 +603,7 @@ function historicoDe(app){
 function desenharConversa(pendente){
   const ativa = conversaAtiva() || !!pendente;
   $('t-mic').classList.toggle('conversando', ativa);
+  $('t-mic').classList.toggle('lancando', lancAtivo());
   if (!ativa) { $('conversa').innerHTML = ''; return; }
   let html = conv.trocas.map((t, i) =>
     `<div class="bal eu">${esc(t.p)}</div>` +
@@ -495,6 +611,7 @@ function desenharConversa(pendente){
     (t.itens.length ? '<div class="itens">' + t.itens.map(x => x.href ? `<a href="${esc(x.href)}" onclick="event.stopPropagation()">${esc(x.rotulo)} ›</a>` : `<span>${esc(x.rotulo)}</span>`).join('') + '</div>' : '') +
     `</div>`).join('');
   if (pendente) html += `<div class="bal eu">${esc(pendente)}</div><div class="bal ele espera">…</div>`;
+  if (lancAtivo()) html += lancCartao();
   $('conversa').innerHTML = html;
   const ult = conv.trocas[conv.trocas.length - 1];
   if (ult && APPS[ult.app]) { $('conv-abrir').textContent = 'Abrir ' + APPS[ult.app].nome; _app = ult.app; }
